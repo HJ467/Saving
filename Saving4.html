@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Saving Tracker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdn.tailwindcss.com"></script>
+
+<style>
+.money-box{
+  width:140px;height:200px;border:3px solid #2563eb;
+  border-radius:12px;position:relative;overflow:hidden;
+  background:rgba(37,99,235,.08);
+  display:flex;justify-content:center;align-items:center;
+  font-weight:bold;color:#2563eb;font-size:20px;
+}
+.water{
+  position:absolute;bottom:0;width:100%;
+  background:rgba(37,99,235,.6);
+  transition:height .6s ease;
+}
+.water::before{
+  content:"";position:absolute;top:-10px;width:200%;height:20px;
+  background:rgba(255,255,255,.4);border-radius:50%;
+  animation:wave 4s linear infinite;
+}
+.calendar-day{border:1px solid #bfdbfe;height:42px;position:relative;}
+.calendar-dot{width:6px;height:6px;background:#2563eb;border-radius:50%;position:absolute;bottom:4px;left:50%;transform:translateX(-50%);}
+.calendar-header{text-align:center;font-weight:bold;margin-bottom:6px;}
+.completed-banner{
+  background:#2563eb;color:white;font-weight:bold;text-align:center;padding:4px;margin-bottom:6px;border-radius:6px;
+}
+</style>
+</head>
+
+<body class="bg-blue-50 p-4 min-h-screen">
+
+<div class="max-w-xl mx-auto space-y-6">
+
+<h1 class="text-2xl font-bold text-blue-700">Saving Tracker</h1>
+
+<!-- FORM -->
+<div class="bg-white p-4 rounded shadow space-y-2">
+  <input id="taskName" class="w-full p-2 border rounded" placeholder="Task Name">
+  <input id="days" type="number" class="w-full p-2 border rounded" placeholder="Total Days">
+  <input id="daily" type="number" class="w-full p-2 border rounded" placeholder="Daily Amount (PKR)">
+  <input id="target" type="number" class="w-full p-2 border rounded" placeholder="Target (Optional)">
+  <button id="submitBtn" class="w-full bg-blue-600 text-white py-2 rounded" onclick="submitTask()">Add Task</button>
+</div>
+
+<!-- TASKS -->
+<div id="tasks" class="space-y-6"></div>
+
+<!-- CALENDAR -->
+<div class="bg-white p-4 rounded shadow">
+  <h2 class="calendar-header text-blue-700" id="monthYear"></h2>
+  <div id="calendar" class="grid grid-cols-7 gap-1 text-center text-sm"></div>
+</div>
+
+</div>
+
+<script>
+let tasks = JSON.parse(localStorage.getItem("tasks")) || [];
+let editId = null;
+
+const today = () => new Date().toDateString();
+const save = () => localStorage.setItem("tasks", JSON.stringify(tasks));
+
+/* ---------------- TASK CRUD ---------------- */
+function submitTask(){
+  const name=taskName.value.trim();
+  const d=Number(days.value);
+  const dailyVal=Number(daily.value);
+  const targetVal=Number(target.value);
+  if(!name||d<=0||dailyVal<=0) return;
+  const finalTarget=targetVal>0 ? targetVal : d*dailyVal;
+  if(editId){
+    const t=tasks.find(t=>t.id===editId);
+    t.name=name; t.totalDays=d; t.dailyAmount=dailyVal; t.target=finalTarget;
+    editId=null; submitBtn.innerText="Add Task";
+  }else{
+    tasks.push({id:Date.now(),name,totalDays:d,dailyAmount:dailyVal,target:finalTarget,saved:0,daysDone:0,lastDate:null,history:[]});
+  }
+  taskName.value=days.value=daily.value=target.value="";
+  save(); render();
+}
+
+function editTask(id){
+  const t=tasks.find(t=>t.id===id);
+  taskName.value=t.name; days.value=t.totalDays; daily.value=t.dailyAmount; target.value=t.target;
+  editId=id; submitBtn.innerText="Update Task"; window.scrollTo({top:0,behavior:"smooth"});
+}
+
+function deleteTask(id){
+  if(!confirm("Delete this task?")) return;
+  tasks=tasks.filter(t=>t.id!==id); save(); render();
+}
+
+/* ---------------- SAVING LOGIC WITH HARD CAP ---------------- */
+function canAdd(task){
+  return task.lastDate!==today() && task.saved<task.target;
+}
+
+function addAmount(id,amount){
+  const t=tasks.find(t=>t.id===id);
+  if(!t||!canAdd(t)) return;
+
+  // Enforce hard cap
+  const remaining = t.target - t.saved;
+  const addAmt = Math.min(amount, remaining);
+
+  t.saved += addAmt;
+  t.daysDone = Math.min(t.daysDone+1, t.totalDays);
+  t.lastDate = today(); 
+  t.history.push(today());
+
+  save(); render();
+}
+
+function customAdd(id){
+  const val=Number(prompt("Enter custom amount (PKR):"));
+  if(val>0) addAmount(id,val);
+}
+
+/* ---------------- CALENDAR ---------------- */
+function renderCalendar(){
+  const cal=document.getElementById("calendar");
+  const header=document.getElementById("monthYear");
+  cal.innerHTML="";
+  const now=new Date();
+  const y=now.getFullYear(),m=now.getMonth();
+  const monthNames=["January","February","March","April","May","June","July","August","September","October","November","December"];
+  header.innerText=`${monthNames[m]} ${y}`;
+  const first=new Date(y,m,1).getDay();
+  const total=new Date(y,m+1,0).getDate();
+
+  const active=new Set(); tasks.forEach(t=>t.history.forEach(d=>active.add(d)));
+  for(let i=0;i<first;i++) cal.innerHTML+="<div></div>";
+  for(let d=1;d<=total;d++){
+    const ds=new Date(y,m,d).toDateString();
+    cal.innerHTML+=`<div class="calendar-day">${d}${active.has(ds)?`<div class="calendar-dot"></div>`:""}</div>`;
+  }
+}
+
+/* ---------------- RENDER ---------------- */
+function render(){
+  const box=document.getElementById("tasks"); box.innerHTML="";
+  tasks.forEach(t=>{
+    const pct=Math.min((t.saved/t.target)*100,100);
+    const remaining=t.target-t.saved;
+    const completed=t.saved>=t.target;
+
+    box.innerHTML+=`
+    <div class="bg-white p-4 rounded shadow">
+      ${completed?`<div class="completed-banner">Task Completed! Add a new task</div>`:""}
+      <div class="flex justify-between mb-2">
+        <h2 class="font-semibold text-blue-700">${t.name}</h2>
+        <div class="space-x-2 text-sm">
+          <button onclick="editTask(${t.id})" class="text-blue-600 underline">Edit</button>
+          <button onclick="deleteTask(${t.id})" class="text-red-500 underline">Delete</button>
+        </div>
+      </div>
+      <div class="flex gap-4 items-center">
+        <div class="money-box">
+          <div class="water" style="height:${pct}%"></div>
+          ${pct.toFixed(1)}%
+        </div>
+        <div class="text-sm space-y-1">
+          <p><b>Target:</b> PKR ${t.target}</p>
+          <p><b>Saved:</b> PKR ${t.saved}</p>
+          <p><b>Remaining:</b> PKR ${remaining}</p>
+          <p><b>Days:</b> ${t.daysDone}/${t.totalDays}</p>
+        </div>
+      </div>
+      <div class="flex gap-2 mt-4">
+        <button class="flex-1 bg-blue-600 text-white py-2 rounded disabled:opacity-50" onclick="addAmount(${t.id},${t.dailyAmount})" ${canAdd(t)?"":"disabled"}>Done</button>
+        <button class="flex-1 border border-blue-600 text-blue-600 py-2 rounded" onclick="customAdd(${t.id})" ${completed?"disabled":""}>Custom</button>
+      </div>
+    </div>`;
+  });
+  renderCalendar();
+}
+
+render();
+setInterval(render,1000*60*60); // hourly refresh
+</script>
+</body>
+</html>
